@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+<title>Kulit & Sinyal — Visualizer rPPG</title>
+<style>
+  :root{
+    --bg: #F5F8F7;
+    --card: #FFFFFF;
+    --line: #E3E9E7;
+    --teal: #0E7C7B;
+    --teal-dark: #0A5F5E;
+    --amber: #E8935C;
+    --red: #E0424F;
+    --text: #1F2937;
+    --text-soft: #6B7280;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); overscroll-behavior: none;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 32px; }
+
+  header { text-align: center; padding: 10px 0 18px; }
+  header .eyebrow {
+    font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--teal); font-weight: 700;
+  }
+  header h1 {
+    font-size: 20px; margin: 4px 0 2px; font-weight: 700; letter-spacing: -0.01em;
+  }
+  header p { font-size: 13px; color: var(--text-soft); margin: 0; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px; margin-bottom: 14px;
+  }
+  .card h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--text-soft); margin: 0 0 10px; font-weight: 700;
+  }
+
+  /* Camera preview */
+  .cam-box {
+    position: relative; border-radius: 12px; overflow: hidden;
+    background: #0d1414; aspect-ratio: 4/3;
+  }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(1); }
+  .cam-overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px; color: #E8F2F1; background: rgba(10,20,20,0.35);
+    text-align: center; padding: 20px; font-size: 13px; line-height: 1.5;
+  }
+  .cam-overlay.hidden { display: none; }
+  .finger-ring {
+    width: 64px; height: 64px; border-radius: 50%;
+    border: 3px solid var(--amber); opacity: 0.9;
+  }
+
+  /* Intensity gauge */
+  .intensity-row { display: flex; align-items: center; gap: 12px; }
+  .intensity-num {
+    font-family: var(--mono); font-size: 30px; font-weight: 600; color: var(--amber);
+    min-width: 74px;
+  }
+  .gauge-track {
+    flex: 1; height: 14px; background: var(--line); border-radius: 8px; overflow: hidden;
+  }
+  .gauge-fill {
+    height: 100%; width: 0%; background: linear-gradient(90deg, #F4C79A, var(--amber));
+    border-radius: 8px; transition: width 60ms linear;
+  }
+  .card p.caption { font-size: 12px; color: var(--text-soft); margin: 8px 0 0; }
+
+  /* Waveform */
+  canvas#wave { width: 100%; height: 140px; display: block; border-radius: 10px; background: #0d1414; }
+
+  /* BPM + quality */
+  .stat-row { display: flex; gap: 12px; }
+  .stat {
+    flex: 1; background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px; text-align: center;
+  }
+  .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-soft); font-weight: 700; }
+  .stat .value { font-family: var(--mono); font-size: 32px; font-weight: 700; color: var(--teal-dark); margin-top: 4px; }
+  .stat .unit { font-size: 12px; color: var(--text-soft); }
+  .quality-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--text-soft); vertical-align: middle; }
+  .quality-good { background: #2E9E6B; }
+  .quality-mid { background: var(--amber); }
+  .quality-bad { background: var(--red); }
+
+  /* Controls */
+  .controls { display: flex; gap: 10px; margin-top: 4px; }
+  button {
+    flex: 1; border: none; border-radius: 14px; padding: 16px;
+    font-size: 15px; font-weight: 700; font-family: var(--sans);
+    cursor: pointer; transition: transform 80ms ease, opacity 120ms ease;
+  }
+  button:active { transform: scale(0.97); }
+  #startBtn { background: var(--teal); color: white; }
+  #startBtn.stop { background: var(--red); }
+  #flashBtn { background: var(--card); color: var(--text); border: 1px solid var(--line); flex: 0 0 auto; width: 56px; }
+  #flashBtn.on { background: var(--amber); color: white; border-color: var(--amber); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .note {
+    font-size: 12px; color: var(--text-soft); text-align: center; margin-top: 14px; line-height: 1.6;
+  }
+  .badge {
+    display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.05em;
+    background: rgba(14,124,123,0.1); color: var(--teal-dark); padding: 3px 8px; border-radius: 6px;
+    margin-left: 6px; text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Bab 1 &middot; Prinsip Kerja rPPG</div>
+    <h1>Kulit &amp; Sinyal</h1>
+    <p>Lihat langsung bagaimana intensitas cahaya di kulit berubah mengikuti detak jantung Anda.</p>
+  </header>
+
+  <div class="card">
+    <h2>Kamera</h2>
+    <div class="cam-box">
+      <video id="video" playsinline autoplay muted></video>
+      <div id="camOverlay" class="cam-overlay">
+        <div class="finger-ring"></div>
+        <div>Tutup lensa kamera <strong>dan</strong> flash dengan ujung jari Anda, tekan tombol mulai di bawah.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Intensitas Cahaya di Kulit (Sinyal Mentah)</h2>
+    <div class="intensity-row">
+      <div class="intensity-num" id="intensityNum">--</div>
+      <div class="gauge-track"><div class="gauge-fill" id="gaugeFill"></div></div>
+    </div>
+    <p class="caption">Ini komponen DC — dipengaruhi tebal jaringan &amp; volume darah rata-rata. Angka ini akan naik-turun sangat halus mengikuti detak jantung.</p>
+  </div>
+
+  <div class="card">
+    <h2>Sinyal rPPG Terekstraksi (Komponen AC)<span class="badge">live</span></h2>
+    <canvas id="wave"></canvas>
+    <p class="caption">Ini hasil setelah baseline (DC) dibuang — pola berulang inilah yang disebut sinyal PPG / rPPG.</p>
+  </div>
+
+  <div class="stat-row">
+    <div class="stat">
+      <div class="label">Estimasi Detak</div>
+      <div class="value" id="bpmVal">--</div>
+      <div class="unit">BPM</div>
+    </div>
+    <div class="stat">
+      <div class="label">Kualitas Sinyal</div>
+      <div class="value" style="font-size:16px; margin-top:14px;">
+        <span class="quality-dot" id="qDot"></span><span id="qLabel">Menunggu</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls" style="margin-top:14px;">
+    <button id="startBtn">Mulai Pengukuran</button>
+    <button id="flashBtn" title="Toggle flash">💡</button>
+  </div>
+
+  <p class="note" id="statusNote">
+    Gunakan kamera belakang. Di sebagian HP, flash akan otomatis menyala saat pengukuran dimulai untuk sinyal yang lebih stabil — jika tidak menyala otomatis, tekan tombol 💡 secara manual.
+  </p>
+
+</div>
+
+<script>
+(function(){
+  const video = document.getElementById('video');
+  const camOverlay = document.getElementById('camOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const flashBtn = document.getElementById('flashBtn');
+  const intensityNum = document.getElementById('intensityNum');
+  const gaugeFill = document.getElementById('gaugeFill');
+  const bpmVal = document.getElementById('bpmVal');
+  const qDot = document.getElementById('qDot');
+  const qLabel = document.getElementById('qLabel');
+  const statusNote = document.getElementById('statusNote');
+  const waveCanvas = document.getElementById('wave');
+  const waveCtx = waveCanvas.getContext('2d');
+
+  let stream = null, track = null;
+  let running = false;
+  let rafId = null;
+  let sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = 32; sampleCanvas.height = 32;
+  let sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+  const SAMPLE_RATE_HZ = 30;
+  const BUFFER_SECONDS = 8;
+  const MAX_SAMPLES = SAMPLE_RATE_HZ * BUFFER_SECONDS;
+  let rawBuffer = []; // {t, v}
+  let minSeen = 255, maxSeen = 0;
+  let torchOn = false;
+  let torchSupported = false;
+  let lastFrameTime = 0;
+
+  function resizeCanvas(){
+    const rect = waveCanvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    waveCanvas.width = rect.width * dpr;
+    waveCanvas.height = rect.height * dpr;
+    waveCtx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  function drawGrid(w, h){
+    waveCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+    waveCtx.lineWidth = 1;
+    for(let x=0; x<w; x+=w/10){
+      waveCtx.beginPath(); waveCtx.moveTo(x,0); waveCtx.lineTo(x,h); waveCtx.stroke();
+    }
+    for(let y=0; y<h; y+=h/4){
+      waveCtx.beginPath(); waveCtx.moveTo(0,y); waveCtx.lineTo(w,y); waveCtx.stroke();
+    }
+  }
+
+  function drawWave(){
+    const rect = waveCanvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    waveCtx.clearRect(0,0,w,h);
+    waveCtx.fillStyle = '#0d1414';
+    waveCtx.fillRect(0,0,w,h);
+    drawGrid(w,h);
+
+    if(rawBuffer.length < 4) return;
+
+    // detrend: subtract moving average (simple baseline) to get AC component
+    const N = rawBuffer.length;
+    const win = Math.min(31, N|1);
+    const vals = rawBuffer.map(p => p.v);
+    const detrended = [];
+    for(let i=0;i<N;i++){
+      let lo = Math.max(0, i - Math.floor(win/2));
+      let hi = Math.min(N, i + Math.floor(win/2)+1);
+      let sum=0; for(let k=lo;k<hi;k++) sum += vals[k];
+      const avg = sum/(hi-lo);
+      detrended.push(vals[i]-avg);
+    }
+    let dmin = Math.min(...detrended), dmax = Math.max(...detrended);
+    const range = Math.max(dmax-dmin, 0.5);
+
+    waveCtx.beginPath();
+    waveCtx.strokeStyle = '#E0424F';
+    waveCtx.lineWidth = 2;
+    for(let i=0;i<N;i++){
+      const x = (i/(MAX_SAMPLES-1))*w;
+      const norm = (detrended[i]-dmin)/range; // 0..1
+      const y = h - (norm*0.8+0.1)*h;
+      if(i===0) waveCtx.moveTo(x,y); else waveCtx.lineTo(x,y);
+    }
+    waveCtx.stroke();
+
+    return detrended;
+  }
+
+  function estimateBPM(detrended){
+    if(!detrended || detrended.length < SAMPLE_RATE_HZ*3) return null;
+    // simple peak picking with refractory period (~0.4s => max 150bpm)
+    const minDist = Math.floor(SAMPLE_RATE_HZ * 0.4);
+    const mean = detrended.reduce((a,b)=>a+b,0)/detrended.length;
+    const std = Math.sqrt(detrended.reduce((a,b)=>a+(b-mean)*(b-mean),0)/detrended.length);
+    if(std < 0.4) return { bpm: null, quality: 'bad' };
+
+    const peaks = [];
+    for(let i=2;i<detrended.length-2;i++){
+      if(detrended[i] > detrended[i-1] && detrended[i] > detrended[i+1] && detrended[i] > mean + std*0.4){
+        if(peaks.length===0 || (i - peaks[peaks.length-1]) >= minDist){
+          peaks.push(i);
+        }
+      }
+    }
+    if(peaks.length < 3) return { bpm: null, quality: 'mid' };
+    const intervals = [];
+    for(let i=1;i<peaks.length;i++) intervals.push(peaks[i]-peaks[i-1]);
+    const avgInterval = intervals.reduce((a,b)=>a+b,0)/intervals.length;
+    const bpm = 60 / (avgInterval / SAMPLE_RATE_HZ);
+    if(bpm < 35 || bpm > 200) return { bpm: null, quality: 'bad' };
+
+    // quality: consistency of intervals
+    const iMean = avgInterval;
+    const iStd = Math.sqrt(intervals.reduce((a,b)=>a+(b-iMean)*(b-iMean),0)/intervals.length);
+    const cv = iStd/iMean;
+    let quality = 'good';
+    if(cv > 0.25) quality = 'mid';
+    if(cv > 0.5) quality = 'bad';
+    return { bpm, quality };
+  }
+
+  function setQuality(q){
+    qDot.className = 'quality-dot';
+    if(q === 'good'){ qDot.classList.add('quality-good'); qLabel.textContent = 'Baik'; }
+    else if(q === 'mid'){ qDot.classList.add('quality-mid'); qLabel.textContent = 'Sedang'; }
+    else if(q === 'bad'){ qDot.classList.add('quality-bad'); qLabel.textContent = 'Lemah'; }
+    else { qLabel.textContent = 'Menunggu'; }
+  }
+
+  let lastBpmUpdate = 0;
+  function loop(ts){
+    if(!running) return;
+    if(!lastFrameTime) lastFrameTime = ts;
+    const elapsed = ts - lastFrameTime;
+    if(elapsed >= 1000/SAMPLE_RATE_HZ){
+      lastFrameTime = ts;
+      try{
+        sampleCtx.drawImage(video, 0, 0, sampleCanvas.width, sampleCanvas.height);
+        const frame = sampleCtx.getImageData(0,0,sampleCanvas.width, sampleCanvas.height).data;
+        let sum = 0, count = 0;
+        for(let i=0;i<frame.length;i+=4){
+          sum += frame[i]; // red channel
+          count++;
+        }
+        const avg = sum/count;
+        rawBuffer.push({t: ts, v: avg});
+        if(rawBuffer.length > MAX_SAMPLES) rawBuffer.shift();
+
+        minSeen = Math.min(minSeen, avg);
+        maxSeen = Math.max(maxSeen, avg);
+        intensityNum.textContent = avg.toFixed(1);
+        const pct = Math.max(0, Math.min(100, ((avg-minSeen)/Math.max(maxSeen-minSeen,1))*100));
+        gaugeFill.style.width = pct + '%';
+
+        const detrended = drawWave();
+        if(ts - lastBpmUpdate > 1500){
+          lastBpmUpdate = ts;
+          const result = estimateBPM(detrended);
+          if(result && result.bpm){
+            bpmVal.textContent = Math.round(result.bpm);
+          } else if (rawBuffer.length < SAMPLE_RATE_HZ*3){
+            bpmVal.textContent = '--';
+          }
+          setQuality(result ? result.quality : null);
+        }
+      }catch(e){ /* frame not ready yet */ }
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  async function startCamera(){
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: {ideal: 320}, height: {ideal: 240} },
+        audio: false
+      });
+      video.srcObject = stream;
+      track = stream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      torchSupported = !!caps.torch;
+      flashBtn.disabled = !torchSupported;
+      if(!torchSupported){
+        statusNote.textContent = 'Flash otomatis tidak didukung perangkat ini — pastikan ruangan cukup terang, atau nyalakan senter secara manual sebelum menutup lensa dengan jari.';
+      }
+      return true;
+    }catch(err){
+      statusNote.textContent = 'Tidak bisa mengakses kamera: ' + err.message + '. Pastikan izin kamera diaktifkan di browser.';
+      return false;
+    }
+  }
+
+  async function setTorch(on){
+    if(!track || !torchSupported) return;
+    try{
+      await track.applyConstraints({ advanced: [{ torch: on }] });
+      torchOn = on;
+      flashBtn.classList.toggle('on', on);
+    }catch(e){ /* ignore */ }
+  }
+
+  startBtn.addEventListener('click', async () => {
+    if(!running){
+      startBtn.disabled = true;
+      startBtn.textContent = 'Menghubungkan kamera...';
+      const ok = stream ? true : await startCamera();
+      startBtn.disabled = false;
+      if(!ok) return;
+
+      camOverlay.classList.add('hidden');
+      running = true;
+      rawBuffer = [];
+      minSeen = 255; maxSeen = 0;
+      lastFrameTime = 0;
+      resizeCanvas();
+      startBtn.textContent = 'Hentikan';
+      startBtn.classList.add('stop');
+      if(torchSupported) setTorch(true);
+      rafId = requestAnimationFrame(loop);
+    } else {
+      running = false;
+      if(rafId) cancelAnimationFrame(rafId);
+      startBtn.textContent = 'Mulai Pengukuran';
+      startBtn.classList.remove('stop');
+      if(torchSupported) setTorch(false);
+      camOverlay.classList.remove('hidden');
+    }
+  });
+
+  flashBtn.addEventListener('click', () => {
+    if(!torchSupported) return;
+    setTorch(!torchOn);
+  });
+
+  resizeCanvas();
+})();
+</script>
+
+</body>
+</html>
